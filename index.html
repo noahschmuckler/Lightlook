@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lightlook">
+<meta name="theme-color" content="#000000">
+<title>Lightlook</title>
+<style>
+  :root {
+    --fg: #e8e6e1;
+    --dim: #8a8780;
+    --line: #34322e;
+    --accent: #ffb347;
+    --bg: #0b0a09;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; height: 100dvh; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, system-ui, "Helvetica Neue", sans-serif;
+    overscroll-behavior: none; touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+  }
+  #flash { position: fixed; inset: 0; background: #000; display: none; }
+  body.running #flash { display: block; }
+
+  main {
+    position: relative; min-height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    gap: 10px;
+    padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 24px);
+  }
+  header { text-align: center; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; }
+  header p { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
+
+  /* Source selector */
+  .seg {
+    display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 340px);
+    border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px;
+  }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: var(--dim);
+    font: inherit; font-size: 15px; padding: 11px 8px; border-radius: 9px;
+  }
+  .seg button[aria-checked="true"] { background: var(--fg); color: #111; font-weight: 600; }
+
+  /* Dial */
+  .dialwrap { width: min(100%, 340px); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #dial { width: min(100%, 40vh); aspect-ratio: 1; touch-action: none; outline: none; cursor: grab; }
+  #dial .track { fill: none; stroke: var(--line); stroke-width: 10; stroke-linecap: round; }
+  #dial .value { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; }
+  #dial .knob { fill: #171613; stroke: var(--line); stroke-width: 1.5; }
+  #dial .pointer { stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
+  #dial .tick { stroke: var(--dim); stroke-width: 1.5; }
+  #dial .ticklabel { fill: var(--dim); font-size: 12px; text-anchor: middle; dominant-baseline: middle; }
+  #dial .num { fill: var(--fg); font-size: 54px; font-weight: 200; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  #dial .unit { fill: var(--dim); font-size: 14px; text-anchor: middle; letter-spacing: .2em; }
+  #dial:focus-visible .knob { stroke: var(--accent); }
+
+  .nudge { display: flex; align-items: center; gap: 14px; }
+  .nudge button {
+    appearance: none; width: 52px; height: 40px; border-radius: 10px;
+    border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 20px;
+  }
+  .nudge span { font-size: 12px; color: var(--dim); min-width: 130px; text-align: center; font-variant-numeric: tabular-nums; }
+
+  #go {
+    appearance: none; width: min(100%, 340px); padding: 16px; border-radius: 14px; border: 0;
+    background: var(--accent); color: #111; font: inherit; font-size: 17px; font-weight: 600;
+  }
+  #status { min-height: 18px; margin: 0; font-size: 13px; color: var(--dim); text-align: center; }
+  #status.err { color: #ff7a6b; }
+  .tip { margin: 0; font-size: 12px; color: var(--dim); text-align: center; max-width: 340px; line-height: 1.45; }
+
+  /* Running: strip to dial + stop, drawn in mid-grey so it reads on both black and white frames */
+  body.running header, body.running .seg, body.running .tip { visibility: hidden; }
+  body.running { --fg: #808080; --dim: #808080; --line: #808080; --accent: #808080; }
+  body.running #dial .knob { fill: none; }
+  body.running #go { background: transparent; border: 1.5px solid #808080; color: #808080; }
+  body.running .nudge button { color: #808080; }
+
+  /* Warning gate */
+  #gate {
+    position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.88);
+    display: none; align-items: center; justify-content: center; padding: 24px;
+  }
+  #gate.open { display: flex; }
+  #gate .card {
+    max-width: 380px; background: #171613; border: 1px solid var(--line); border-radius: 18px; padding: 22px;
+  }
+  #gate h2 { margin: 0 0 10px; font-size: 18px; }
+  #gate p, #gate li { font-size: 14px; line-height: 1.5; color: #c9c6bf; }
+  #gate ul { padding-left: 18px; margin: 8px 0 16px; }
+  #gate .row { display: flex; gap: 10px; }
+  #gate button {
+    appearance: none; flex: 1; padding: 13px; border-radius: 11px; font: inherit; font-size: 15px;
+    border: 1px solid var(--line); background: transparent; color: var(--fg);
+  }
+  #gate #accept { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+  video { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="flash"></div>
+
+<main>
+  <header>
+    <h1>Lightlook</h1>
+    <p>Closed-eye flicker stimulation</p>
+  </header>
+
+  <div class="seg" role="radiogroup" aria-label="Light source">
+    <button type="button" role="radio" data-source="screen" aria-checked="true">Screen</button>
+    <button type="button" role="radio" data-source="flash" aria-checked="false">Camera flash</button>
+  </div>
+
+  <div class="dialwrap">
+    <svg id="dial" viewBox="0 0 300 300" role="slider" tabindex="0"
+         aria-label="Flicker frequency" aria-valuemin="1" aria-valuemax="20" aria-valuenow="10" aria-valuetext="10.0 hertz">
+      <path class="track" id="trackArc"/>
+      <path class="value" id="valueArc"/>
+      <g id="ticks"></g>
+      <circle class="knob" cx="150" cy="150" r="86"/>
+      <line class="pointer" id="pointer" x1="150" y1="78" x2="150" y2="96"/>
+      <text class="num" id="num" x="150" y="166">10.0</text>
+      <text class="unit" x="150" y="194">HZ</text>
+    </svg>
+    <div class="nudge">
+      <button type="button" id="minus" aria-label="Decrease by 0.1 hertz">−</button>
+      <span id="readout">0:00</span>
+      <button type="button" id="plus" aria-label="Increase by 0.1 hertz">+</button>
+    </div>
+  </div>
+
+  <p id="status" role="status"></p>
+  <button type="button" id="go">Start</button>
+  <p class="tip" id="tip"></p>
+</main>
+
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="card">
+    <h2 id="gateTitle">Before you start</h2>
+    <p>Flickering light in this range can trigger seizures in people with photosensitive epilepsy, including people who have never had one before.</p>
+    <ul>
+      <li>Do not use this if you or a close relative have epilepsy or a history of seizures.</li>
+      <li>Keep your eyes closed, and never point the flash at anyone else.</li>
+      <li>Stop immediately if you feel dizzy, nauseous, twitchy or unwell.</li>
+      <li>Start with short sessions and don't use it alone the first time.</li>
+    </ul>
+    <div class="row">
+      <button type="button" id="decline">Cancel</button>
+      <button type="button" id="accept">I understand</button>
+    </div>
+  </div>
+</div>
+
+<video id="cam" playsinline muted></video>
+
+<script>
+(() => {
+  const MIN = 1, MAX = 20, SWEEP = 270, START = -135;   // dial angles in degrees, 0 = 12 o'clock
+  const $ = id => document.getElementById(id);
+  const dial = $('dial'), go = $('go'), statusEl = $('status'), flash = $('flash');
+
+  let freq = 10, source = 'screen', running = false, accepted = false;
+  let startedAt = 0, wakeLock = null, stream = null, track = null, runId = 0;
+
+  // ---------- dial ----------
+  const polar = (deg, r) => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [150 + r * Math.cos(a), 150 + r * Math.sin(a)];
+  };
+  const arc = (from, to, r) => {
+    const [x1, y1] = polar(from, r), [x2, y2] = polar(to, r);
+    return `M${x1} ${y1} A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x2} ${y2}`;
+  };
+  const angleFor = f => START + (f - MIN) / (MAX - MIN) * SWEEP;
+
+  $('trackArc').setAttribute('d', arc(START, START + SWEEP, 118));
+  $('ticks').innerHTML = [1, 5, 10, 15, 20].map(f => {
+    const a = angleFor(f), [x1, y1] = polar(a, 128), [x2, y2] = polar(a, 134), [tx, ty] = polar(a, 144);
+    return `<line class="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><text class="ticklabel" x="${tx}" y="${ty}">${f}</text>`;
+  }).join('');
+
+  function setFreq(f) {
+    freq = Math.min(MAX, Math.max(MIN, Math.round(f * 10) / 10));
+    const a = angleFor(freq);
+    $('valueArc').setAttribute('d', freq > MIN ? arc(START, a, 118) : '');
+    $('pointer').setAttribute('transform', `rotate(${a} 150 150)`);
+    $('num').textContent = freq.toFixed(1);
+    dial.setAttribute('aria-valuenow', freq);
+    dial.setAttribute('aria-valuetext', freq.toFixed(1) + ' hertz');
+  }
+
+  // Drag turns the dial relative to where the finger started, so touching it never makes the value jump.
+  let drag = null;
+  const pointerAngle = e => {
+    const r = dial.getBoundingClientRect();
+    return Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))) * 180 / Math.PI;
+  };
+  dial.addEventListener('pointerdown', e => {
+    dial.setPointerCapture(e.pointerId);
+    drag = { last: pointerAngle(e), value: freq };
+  });
+  dial.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const a = pointerAngle(e);
+    let d = a - drag.last;
+    if (d > 180) d -= 360; else if (d < -180) d += 360;
+    drag.last = a;
+    drag.value = Math.min(MAX, Math.max(MIN, drag.value + d / SWEEP * (MAX - MIN)));
+    setFreq(Math.round(drag.value * 2) / 2);          // dial snaps to 0.5 Hz; +/- gives 0.1
+  });
+  const endDrag = () => { drag = null; };
+  dial.addEventListener('pointerup', endDrag);
+  dial.addEventListener('pointercancel', endDrag);
+  dial.addEventListener('keydown', e => {
+    const step = { ArrowUp: .5, ArrowRight: .5, ArrowDown: -.5, ArrowLeft: -.5, PageUp: 2, PageDown: -2 }[e.key];
+    if (step) { setFreq(freq + step); e.preventDefault(); }
+    else if (e.key === 'Home') setFreq(MIN);
+    else if (e.key === 'End') setFreq(MAX);
+  });
+  $('minus').addEventListener('click', () => setFreq(freq - 0.1));
+  $('plus').addEventListener('click', () => setFreq(freq + 0.1));
+
+  // ---------- source selector ----------
+  const TIPS = {
+    screen: 'Turn brightness all the way up, dim the room, and hold the screen a few centimetres from your closed eyes.',
+    flash: 'Much brighter than the screen. Hold the back of the phone 20–30 cm from your closed eyes. Timing is less exact than the screen, especially above ~10 Hz.'
+  };
+  function setSource(s) {
+    if (running) return;
+    source = s;
+    document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', b.dataset.source === s));
+    $('tip').textContent = TIPS[s];
+    setStatus('');
+  }
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setSource(b.dataset.source)));
+
+  function setStatus(msg, isErr) {
+    statusEl.textContent = msg;
+    statusEl.classList.toggle('err', !!isErr);
+  }
+
+  // ---------- screen flicker ----------
+  // Phase is accumulated per frame so turning the dial mid-run changes rate without a phase jump.
+  function screenLoop(id) {
+    let phase = 0, last = performance.now(), lit = null;
+    const frame = now => {
+      if (id !== runId) return;
+      phase = (phase + (now - last) / 1000 * freq) % 1;
+      last = now;
+      const on = phase < 0.5;
+      if (on !== lit) { flash.style.background = on ? '#fff' : '#000'; lit = on; }
+      tickClock(now);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- camera flash flicker ----------
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const setTorch = on => track.applyConstraints({ advanced: [{ torch: on }] });
+
+  async function openTorch() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera access needs HTTPS and a recent browser.');
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { exact: 'environment' }, width: { ideal: 320 }, frameRate: { ideal: 15 } }
+    });
+    track = stream.getVideoTracks()[0];
+    const cam = $('cam');
+    cam.srcObject = stream;                    // the track has to be live for the torch to respond
+    await cam.play().catch(() => {});
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if ('torch' in caps && !caps.torch) throw new Error('This camera has no controllable flash.');
+    await setTorch(false);                     // throws here if torch control is unsupported
+  }
+
+  function closeTorch() {
+    if (stream) stream.getTracks().forEach(t => t.stop());   // stopping the track also turns the torch off
+    stream = track = null;
+    $('cam').srcObject = null;
+  }
+
+  async function torchLoop(id) {
+    let on = false, next = performance.now();
+    const edges = [];
+    while (id === runId) {
+      on = !on;
+      await setTorch(on);
+      const now = performance.now();
+      if (on) {
+        edges.push(now);
+        while (edges.length > 2 && now - edges[0] > 2000) edges.shift();
+        if (edges.length > 2) {
+          const hz = (edges.length - 1) * 1000 / (now - edges[0]);
+          setStatus(Math.abs(hz - freq) > Math.max(0.3, freq * 0.08)
+            ? `Flash is managing about ${hz.toFixed(1)} Hz` : `Measured ${hz.toFixed(1)} Hz`);
+        }
+      }
+      tickClock(now);
+      next += 500 / freq;
+      if (next < now) next = now;              // hardware can't keep up: run as fast as it allows
+      await sleep(next - now);
+    }
+  }
+
+  // ---------- run control ----------
+  function tickClock(now) {
+    const s = Math.floor((now - startedAt) / 1000);
+    const text = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    if ($('readout').textContent !== text) $('readout').textContent = text;
+  }
+
+  async function start() {
+    if (running) return;
+    if (!accepted) { $('gate').classList.add('open'); return; }
+    running = true;
+    const id = ++runId;
+    go.textContent = 'Starting…';
+    setStatus('');
+    try {
+      if (source === 'flash') await openTorch();
+      if (id !== runId) return;
+    } catch (err) {
+      stop();
+      setStatus(torchErrorText(err), true);
+      return;
+    }
+    document.body.classList.add('running');
+    go.textContent = 'Stop';
+    startedAt = performance.now();
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+    if (source === 'screen') screenLoop(id);
+    else torchLoop(id).catch(err => { if (id === runId) { stop(); setStatus(torchErrorText(err), true); } });
+  }
+
+  function stop() {
+    runId++;
+    running = false;
+    closeTorch();
+    flash.style.background = '#000';
+    document.body.classList.remove('running');
+    go.textContent = 'Start';
+    setStatus('');
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+
+  function torchErrorText(err) {
+    if (err && err.name === 'NotAllowedError') return 'Camera permission was denied. The flash is controlled through the camera.';
+    if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) return 'No rear camera with a flash was found. Use Screen instead.';
+    if (err && err.name === 'NotSupportedError' || err instanceof TypeError) return 'This browser can’t control the flash (needs iOS 17.5 or later). Use Screen instead.';
+    return (err && err.message) || 'Could not control the flash. Use Screen instead.';
+  }
+
+  go.addEventListener('click', () => running ? stop() : start());
+  $('accept').addEventListener('click', () => { accepted = true; $('gate').classList.remove('open'); start(); });
+  $('decline').addEventListener('click', () => $('gate').classList.remove('open'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden && running) stop(); });
+  window.addEventListener('pagehide', () => { if (running) stop(); });
+
+  setFreq(10);
+  setSource('screen');
+})();
+</script>
+</body>
+</html>
